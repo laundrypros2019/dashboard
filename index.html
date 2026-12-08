@@ -179,7 +179,7 @@
   <!-- Home shows 3 of each; the titles open ?page=open / ?page=handled,
        which reuse these cards with the full list. -->
   <section class="card" id="openCard">
-    <h2 id="openHead"><a id="openLink" href="#">🚩 Open Issues <span class="count" id="openCount"></span>
+    <h2 id="openHead"><a id="openLink" href="#">🚩 Open Reports <span class="count" id="openCount"></span>
       <span class="more">See all ›</span></a></h2>
     <div id="open"></div>
   </section>
@@ -272,7 +272,7 @@
   el('callsOpenLink').href = data.home + '?page=calls';
   el('callsRecentLink').href = data.home + '?page=callsHandled';
   el('homePage').hidden = false;
-  var subPages = { report: '🚩 Report an Issue', staff: '📇 Employee Contacts', manual: '📘 Employee Manual', sops: '📋 SOPs', videos: '🎥 Folding Videos', links: '🔗 Links', calendar: '📅 Company Calendar', open: '🚩 Open Issues',
+  var subPages = { report: '🚩 Dashboard Report', staff: '📇 Employee Contacts', manual: '📘 Employee Manual', sops: '📋 SOPs', videos: '🎥 Folding Videos', links: '🔗 Links', calendar: '📅 Company Calendar', open: '🚩 Open Reports',
     handled: '✅ Recently Handled', calls: '☎️ Open Phone Messages', callsHandled: '✅ Recently Handled Phone Messages' };
   // One SOP (?page=sop-<key>) shows like the manual, under its own title.
   var sopDoc = /^sop-/.test(data.page);
@@ -304,7 +304,7 @@
       if (pg !== data.page) el(id + 'Card').hidden = true;
     });
     if (data.page === 'open') el('sub').textContent = (data.openCount || 0) + ' open · tap Close when one is handled';
-    if (data.page === 'handled') el('sub').textContent = 'The last ' + data.recent.length + ' closed issues';
+    if (data.page === 'handled') el('sub').textContent = 'The last ' + data.recent.length + ' closed reports';
     if (data.page === 'calls') el('sub').textContent = (calls.openCount || 0) + ' open · tap Close when one is handled';
     if (data.page === 'callsHandled') el('sub').textContent = 'The last ' + calls.recent.length + ' handled phone messages';
   }
@@ -366,7 +366,7 @@
 
   var hour = new Date().getHours();
   if (data.page === 'home') el('greet').textContent = (hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening') + ', team';
-  if (data.page === 'home') el('sub').textContent = data.today + (data.openCount != null ? ' · ' + data.openCount + ' open issue' + (data.openCount === 1 ? '' : 's') : '');
+  if (data.page === 'home') el('sub').textContent = data.today + (data.openCount != null ? ' · ' + data.openCount + ' open report' + (data.openCount === 1 ? '' : 's') : '');
 
   // iconSvg is a drawing from StaffHub.js (our own code, so not escaped).
   el('reportPage').innerHTML = (data.reportTiles || []).map(function (t) {
@@ -405,7 +405,7 @@
   // Open lists (with Close buttons) and handled lists: issues, then phone messages.
   var lists = [
     { open: 'open', recent: 'recent', d: { open: data.open, recent: data.recent, openCount: data.openCount },
-      none: 'No open issues. Nice!', noneDone: 'Nothing handled yet.', example: 'Refilled the soap' },
+      none: 'No open reports. Nice!', noneDone: 'Nothing handled yet.', example: 'Refilled the soap' },
     { open: 'callsOpen', recent: 'callsRecent', d: calls,
       none: 'No open phone messages.', noneDone: 'No phone messages handled yet.', example: 'Called them back' },
   ];
