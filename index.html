@@ -92,6 +92,16 @@
   .detail h4 { font-size: 13px; margin: 0 0 6px; color: var(--muted); }
   .detail .cm + .cm { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
   .detail .cm .n { font-size: 12px; color: var(--muted); }
+  .detail .dFields { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin-bottom: 10px; }
+  .detail .dFields dt { color: var(--muted); }
+  .detail .dFields dd { margin: 0; overflow-wrap: anywhere; }
+  .detail .dDesc { background: var(--card); border-radius: 10px; padding: 8px 10px; }
+  .detail .pics { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+  .detail .pics img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; cursor: zoom-in; background: var(--line); }
+  .detail .pics img.big { width: 100%; height: auto; max-height: 80vh; object-fit: contain; cursor: zoom-out; }
+  .closer .cPick { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  .closer .cPick .pickBtn { background: var(--card); color: var(--text); }
+  .closer .cPick img { width: 52px; height: 52px; object-fit: cover; border-radius: 8px; }
   .links a { display: flex; justify-content: space-between; padding: 11px 0; border-top: 1px solid var(--line);
     color: var(--text); text-decoration: none; font-size: 15px; }
   .links a:first-of-type { border-top: 0; }
@@ -433,17 +443,67 @@
   // Comment button / tapping an issue (Mike, 2026-11-24): anyone can add a
   // comment (name + text); tapping the issue shows its description and every
   // comment. doPost → hubCommentIssue_ saves it in Notion's "Comments" column.
-  function detailHtml(r) {
-    var cms = (r.comments || []).map(function (c) {
-      return '<div class="cm"><div class="n">' + esc([c.when, c.by].filter(Boolean).join(' · ')) + '</div><div>' + esc(c.text) + '</div></div>';
-    }).join('');
-    return '<div class="detail">' + (r.desc ? '<div class="dDesc">' + esc(r.desc) + '</div>' : '') +
-      '<h4>💬 Comments</h4>' + (cms || '<div class="n">No comments yet. Tap Comment to add one.</div>') + '</div>';
+  // Tapping a report (Mike, 2026-12-08) loads the whole thing fresh: every
+  // answer the reporter sent, their photos, and each comment with its photos
+  // (doPost 'detail' → hubIssueDetail_). Tap a photo to make it big.
+  function picsHtml(list) {
+    return list && list.length ? '<div class="pics">' + list.map(function (src) {
+      return '<img src="' + esc(src) + '" alt="Photo" loading="lazy">';
+    }).join('') + '</div>' : '';
   }
-  function showDetail(openRow) {
-    var old = openRow.querySelector('.detail');
-    var html = detailHtml(issueById[openRow.getAttribute('data-id')] || {});
-    if (old) old.outerHTML = html; else openRow.querySelector('.item').insertAdjacentHTML('afterend', html);
+  function detailHtml(r, full) {
+    var cms = ((full && full.comments) || r.comments || []).map(function (c) {
+      return '<div class="cm"><div class="n">' + esc([c.when, c.by].filter(Boolean).join(' · ')) + '</div>' +
+        (c.text ? '<div>' + esc(c.text) + '</div>' : '') + (full ? picsHtml(c.photos) : (c.tag ? '<div class="n">📷 photo</div>' : '')) + '</div>';
+    }).join('');
+    var top = '';
+    if (full) {
+      top = (full.fields.length ? '<dl class="dFields">' + full.fields.map(function (f) {
+        return '<dt>' + esc(f.label) + '</dt><dd>' + esc(f.value) + '</dd>';
+      }).join('') + '</dl>' : '') +
+        (full.desc ? '<h4>📝 What they said</h4><div class="dDesc">' + esc(full.desc) + '</div>' : '') +
+        (full.photos.length ? '<h4 style="margin-top:10px">📷 Photos</h4>' + picsHtml(full.photos) : '');
+    } else {
+      top = '<div class="n">Loading the full report…</div>' + (r.desc ? '<div class="dDesc">' + esc(r.desc) + '</div>' : '');
+    }
+    return '<div class="detail">' + top + '<h4 style="margin-top:10px">💬 Comments</h4>' +
+      (cms || '<div class="n">No comments yet. Tap Comment to add one.</div>') + '</div>';
+  }
+  var detailById = {};
+  function showDetail(openRow, fresh) {
+    var id = openRow.getAttribute('data-id');
+    var put = function (html) {
+      var old = openRow.querySelector('.detail');
+      if (old) old.outerHTML = html; else openRow.querySelector('.item').insertAdjacentHTML('afterend', html);
+    };
+    if (fresh) delete detailById[id];
+    put(detailHtml(issueById[id] || {}, detailById[id]));
+    if (detailById[id] || !data.api) return;
+    fetch(data.api, { method: 'POST', credentials: 'omit', body: JSON.stringify({ action: 'detail', id: id, code: staffCode }) })
+      .then(function (r) { return r.json() }).then(function (res) {
+        if (!res.ok) throw new Error(res.error);
+        detailById[id] = res;
+        if (openRow.querySelector('.detail')) put(detailHtml(issueById[id] || {}, res));
+      }).catch(function () {
+        var n = openRow.querySelector('.detail > .n');
+        if (n && /Loading/.test(n.textContent)) n.textContent = 'Couldn\'t load the full report. Tap the report again to retry.';
+      });
+  }
+  // Shrinks a phone photo to 1600 px wide/tall JPEG before it's sent.
+  function shrinkPhoto(file) {
+    return new Promise(function (ok, fail) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+        var c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        ok(c.toDataURL('image/jpeg', 0.82));
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); fail(new Error('That photo couldn\'t be read. Try a different one.')) };
+      img.src = url;
+    });
   }
   function commentClick(t, openRow) {
     var panel = openRow.querySelector('.closer');
@@ -453,21 +513,38 @@
       openRow.insertAdjacentHTML('beforeend', '<div class="closer commenter">' +
         '<label>Your name<select class="cStaff">' + staffOptions + '</select></label>' +
         '<label>Comment<textarea class="cText" maxlength="500" placeholder="Like: Called the repair guy, coming Tuesday"></textarea></label>' +
+        '<div class="cPick"><button class="pickBtn" type="button">📷 Add photo</button><span class="pickList n"></span>' +
+        '<input class="cPhoto" type="file" accept="image/*" multiple hidden></div>' +
         '<div class="cBtns"><button class="cmSave" type="button">Add comment</button>' +
         '<button class="cCancel" type="button">Cancel</button></div><div class="cMsg"></div></div>');
       return true;
     }
+    if (t.classList.contains('pickBtn')) {
+      var input = panel.querySelector('.cPhoto');
+      input.onchange = function () {
+        var files = Array.prototype.slice.call(input.files || [], 0, 3);
+        panel._photos = files;
+        var list = panel.querySelector('.pickList');
+        list.innerHTML = files.map(function (f) { return '<img alt="" src="' + URL.createObjectURL(f) + '">' }).join('') +
+          (input.files.length > 3 ? ' Only the first 3 are kept.' : '');
+        t.textContent = files.length ? '📷 Change photo' : '📷 Add photo';
+      };
+      input.click();
+      return true;
+    }
     if (!t.classList.contains('cmSave')) return false;
     var staff = panel.querySelector('.cStaff').value, text = panel.querySelector('.cText').value.trim();
-    var msg = panel.querySelector('.cMsg');
+    var msg = panel.querySelector('.cMsg'), files = panel._photos || [];
     if (!staff) { msg.textContent = 'Pick your name first.'; return true; }
-    if (!text) { msg.textContent = 'Type a comment first.'; return true; }
+    if (!text && !files.length) { msg.textContent = 'Type a comment or add a photo first.'; return true; }
     t.disabled = true;
-    t.textContent = 'Saving…';
-    fetch(data.api, {
-      method: 'POST',
-      credentials: 'omit',
-      body: JSON.stringify({ action: 'comment', id: openRow.getAttribute('data-id'), staff: staff, text: text, code: staffCode }),
+    t.textContent = files.length ? 'Sending photo…' : 'Saving…';
+    Promise.all(files.map(shrinkPhoto)).then(function (photos) {
+      return fetch(data.api, {
+        method: 'POST',
+        credentials: 'omit',
+        body: JSON.stringify({ action: 'comment', id: openRow.getAttribute('data-id'), staff: staff, text: text, photos: photos, code: staffCode }),
+      });
     }).then(function (r) { return r.json() }).then(function (res) {
       if (!res.ok) throw new Error(res.error || 'Something went wrong.');
       var r = issueById[openRow.getAttribute('data-id')];
@@ -475,7 +552,7 @@
       var n = openRow.querySelector('.item .grow .n:last-child');
       if (n && n !== openRow.querySelector('.item .grow .n')) n.textContent = '💬 ' + r.comments.length + ' comment' + (r.comments.length === 1 ? '' : 's') + ' · tap to see';
       panel.remove();
-      showDetail(openRow);
+      showDetail(openRow, true);
     }).catch(function (err) {
       t.disabled = false;
       t.textContent = 'Add comment';
@@ -488,6 +565,7 @@
     var t = ev.target;
     var openRow = t.closest && t.closest('.openRow');
     if (!openRow) return;
+    if (t.tagName === 'IMG' && t.closest('.detail .pics')) return t.classList.toggle('big');
     if (commentClick(t, openRow)) return;
     var panel = openRow.querySelector('.closer');
     // Tapping the issue itself opens / folds its details and comments.
